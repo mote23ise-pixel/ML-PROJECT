@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sentiment Analysis Tool</title>
+    <style>
+      /* General Body Styling */
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #ff9a9e, #fad0c4, #fbc2eb);
+        color: #333;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+      }
+
+      /* Main Container */
+      .container {
+        background: #ffffff;
+        padding: 30px;
+        border-radius: 15px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        max-width: 600px;
+        width: 90%;
+        text-align: center;
+      }
+
+      /* Header */
+      h1 {
+        margin-bottom: 15px;
+        font-size: 2em;
+        color: #ff6b6b;
+      }
+
+      /* Input Textarea */
+      textarea {
+        width: 100%;
+        height: 100px;
+        margin: 15px 0;
+        border: 2px solid #ff6b6b;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 16px;
+        outline: none;
+        transition: border-color 0.3s;
+      }
+      textarea:focus {
+        border-color: #ff3e3e;
+      }
+
+      /* Buttons */
+      button {
+        background: #ff6b6b;
+        color: #ffffff;
+        border: none;
+        padding: 12px 25px;
+        font-size: 16px;
+        border-radius: 20px;
+        cursor: pointer;
+        margin: 5px;
+        transition: background 0.3s;
+      }
+      button:hover {
+        background: #ff3e3e;
+      }
+
+      /* Result Box */
+      .result-box {
+        margin-top: 20px;
+        background: #fefefe;
+        border-radius: 10px;
+        padding: 20px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      }
+
+      .result-box p {
+        font-size: 1.2em;
+        margin: 10px 0;
+      }
+
+      /* Sentiment Styles */
+      .positive {
+        color: #28a745;
+      }
+      .neutral {
+        color: #ffc107;
+      }
+      .negative {
+        color: #dc3545;
+      }
+
+      /* Emoji Styling */
+      .emoji {
+        font-size: 3em;
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Sentiment Analysis Tool</h1>
+      <textarea id="text-input" placeholder="Type your text here or use the microphone..."></textarea>
+
+      <!-- Microphone Button -->
+      <button id="mic-button" onclick="startSpeechRecognition()">🎤 Start Recording</button>
+      <button id="stop-mic-button" onclick="stopSpeechRecognition()" style="display: none">🛑 Stop Recording</button>
+
+      <button onclick="analyzeSentiment()">Analyze Sentiment</button>
+
+      <!-- Result Section -->
+      <div id="result-container" class="result-box" style="display: none">
+        <p><strong>Sentiment:</strong> <span id="sentiment" class=""></span> <span id="emoji" class="emoji"></span></p>
+        <p><strong>Polarity Score:</strong> <span id="polarity"></span></p>
+        <p><strong>Subjectivity Score:</strong> <span id="subjectivity"></span></p>
+      </div>
+    </div>
+
+    <script>
+      let recognition;
+      let isRecognizing = false;
+
+      // Initialize Speech Recognition
+      function startSpeechRecognition() {
+        if (!('webkitSpeechRecognition' in window)) {
+          alert("Your browser doesn't support speech recognition. Please try Chrome.");
+          return;
+        }
+
+        recognition = new webkitSpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onstart = () => {
+          isRecognizing = true;
+          document.getElementById('mic-button').style.display = 'none';
+          document.getElementById('stop-mic-button').style.display = 'inline-block';
+        };
+
+        recognition.onresult = (event) => {
+          const transcript = Array.from(event.results)
+            .map((result) => result[0].transcript)
+            .join('');
+          document.getElementById('text-input').value = transcript;
+        };
+
+        recognition.onerror = (event) => {
+          console.error('Speech recognition error:', event.error);
+        };
+
+        recognition.onend = () => {
+          isRecognizing = false;
+          document.getElementById('mic-button').style.display = 'inline-block';
+          document.getElementById('stop-mic-button').style.display = 'none';
+        };
+
+        recognition.start();
+      }
+
+      function stopSpeechRecognition() {
+        if (recognition && isRecognizing) {
+          recognition.stop();
+        }
+      }
+
+      async function analyzeSentiment() {
+        const text = document.getElementById('text-input').value;
+        if (!text.trim()) {
+          alert('Please enter some text!');
+          return;
+        }
+
+        const response = await fetch('/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text }),
+        });
+
+        const result = await response.json();
+
+        const { polarity, subjectivity } = result;
+        let sentiment = '';
+        let emoji = '';
+
+        if (polarity > 0.7) {
+          sentiment = 'Highly Positive';
+          emoji = '🌟';
+          document.getElementById('sentiment').className = 'positive';
+        } else if (polarity > 0) {
+          sentiment = 'Positive';
+          emoji = '😊';
+          document.getElementById('sentiment').className = 'positive';
+        } else if (polarity === 0) {
+          sentiment = 'Neutral';
+          emoji = '😐';
+          document.getElementById('sentiment').className = 'neutral';
+        } else if (polarity < -0.7) {
+          sentiment = 'Highly Negative';
+          emoji = '💢';
+          document.getElementById('sentiment').className = 'negative';
+        } else {
+          sentiment = 'Negative';
+          emoji = '😠';
+          document.getElementById('sentiment').className = 'negative';
+        }
+
+        document.getElementById('result-container').style.display = 'block';
+        document.getElementById('sentiment').textContent = sentiment;
+        document.getElementById('emoji').textContent = emoji;
+        document.getElementById('polarity').textContent = polarity.toFixed(2);
+        document.getElementById('subjectivity').textContent = subjectivity.toFixed(2);
+      }
+    </script>
+  </body>
+</html>

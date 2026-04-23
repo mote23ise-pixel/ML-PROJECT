@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sentiment Analysis Tool</title>
+    <style>
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #ff9a9e, #fad0c4, #fbc2eb);
+        color: #333;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+      }
+      .container {
+        background: #ffffff;
+        padding: 30px;
+        border-radius: 15px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+        max-width: 600px;
+        width: 90%;
+        text-align: center;
+      }
+      h1 { margin-bottom: 15px; font-size: 2em; color: #ff6b6b; }
+      textarea {
+        width: 100%; height: 100px; margin: 15px 0;
+        border: 2px solid #ff6b6b; border-radius: 10px;
+        padding: 10px; font-size: 16px; outline: none;
+        transition: border-color 0.3s; box-sizing: border-box;
+      }
+      textarea:focus { border-color: #ff3e3e; }
+      button {
+        background: #ff6b6b; color: #fff; border: none;
+        padding: 12px 25px; font-size: 16px; border-radius: 20px;
+        cursor: pointer; margin: 5px; transition: background 0.3s;
+      }
+      button:hover { background: #ff3e3e; }
+      button:disabled { background: #ccc; cursor: not-allowed; }
+      .result-box {
+        margin-top: 20px; background: #fefefe; border-radius: 10px;
+        padding: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      }
+      .result-box p { font-size: 1.2em; margin: 10px 0; }
+      .positive { color: #28a745; }
+      .neutral   { color: #ffc107; }
+      .negative  { color: #dc3545; }
+      .emoji { font-size: 3em; margin-top: 10px; }
+      .error-msg { color: #dc3545; font-size: 1em; margin-top: 10px; }
+
+      /* Confidence bar */
+      .bar-wrap {
+        background: #eee; border-radius: 8px; height: 12px;
+        margin: 6px 0 14px; overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%; border-radius: 8px;
+        transition: width 0.4s ease;
+      }
+      .bar-positive { background: #28a745; }
+      .bar-negative { background: #dc3545; }
+      .score-row { display: flex; justify-content: space-between; font-size: 0.9em; color: #555; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Sentiment Analysis Tool</h1>
+      <textarea id="text-input" placeholder="Type your text here or use the microphone..."></textarea>
+
+      <button id="mic-button"      onclick="startSpeechRecognition()">🎤 Start Recording</button>
+      <button id="stop-mic-button" onclick="stopSpeechRecognition()" style="display:none">🛑 Stop Recording</button>
+      <button id="analyze-btn"     onclick="analyzeSentiment()">Analyze Sentiment</button>
+
+      <div id="error-msg" class="error-msg" style="display:none"></div>
+
+      <div id="result-container" class="result-box" style="display:none">
+        <p><strong>Sentiment:</strong>
+          <span id="sentiment"></span>
+          <span id="emoji" class="emoji"></span>
+        </p>
+        <p><strong>Confidence:</strong> <span id="confidence"></span>%</p>
+
+        <div>
+          <div class="score-row"><span>Positive</span><span id="pos-score"></span>%</div>
+          <div class="bar-wrap"><div id="pos-bar" class="bar-fill bar-positive" style="width:0%"></div></div>
+          <div class="score-row"><span>Negative</span><span id="neg-score"></span>%</div>
+          <div class="bar-wrap"><div id="neg-bar" class="bar-fill bar-negative" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let recognition, isRecognizing = false;
+
+      function startSpeechRecognition() {
+        if (!('webkitSpeechRecognition' in window)) {
+          alert("Your browser doesn't support speech recognition. Please try Chrome.");
+          return;
+        }
+        recognition = new webkitSpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onstart = () => {
+          isRecognizing = true;
+          document.getElementById('mic-button').style.display = 'none';
+          document.getElementById('stop-mic-button').style.display = 'inline-block';
+        };
+        recognition.onresult = (e) => {
+          document.getElementById('text-input').value =
+            Array.from(e.results).map(r => r[0].transcript).join('');
+        };
+        recognition.onerror = (e) => console.error('Speech error:', e.error);
+        recognition.onend = () => {
+          isRecognizing = false;
+          document.getElementById('mic-button').style.display = 'inline-block';
+          document.getElementById('stop-mic-button').style.display = 'none';
+        };
+        recognition.start();
+      }
+
+      function stopSpeechRecognition() {
+        if (recognition && isRecognizing) recognition.stop();
+      }
+
+      async function analyzeSentiment() {
+        const text = document.getElementById('text-input').value.trim();
+        const errorEl = document.getElementById('error-msg');
+        errorEl.style.display = 'none';
+
+        if (!text) { showError('Please enter some text!'); return; }
+
+        const btn = document.getElementById('analyze-btn');
+        btn.disabled = true;
+        btn.textContent = 'Analyzing…';
+
+        try {
+          const res = await fetch('/analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text })
+          });
+          const data = await res.json();
+
+          if (!res.ok) { showError(data.error || 'Something went wrong.'); return; }
+
+          const { sentiment, confidence, scores } = data;
+          const isPositive = sentiment === 'Positive';
+
+          const sentimentEl = document.getElementById('sentiment');
+          sentimentEl.textContent = sentiment;
+          sentimentEl.className = isPositive ? 'positive' : 'negative';
+
+          document.getElementById('emoji').textContent      = isPositive ? '😊' : '😠';
+          document.getElementById('confidence').textContent = confidence;
+          document.getElementById('pos-score').textContent  = scores.Positive;
+          document.getElementById('neg-score').textContent  = scores.Negative;
+          document.getElementById('pos-bar').style.width    = scores.Positive + '%';
+          document.getElementById('neg-bar').style.width    = scores.Negative + '%';
+
+          document.getElementById('result-container').style.display = 'block';
+        } catch (err) {
+          showError('Network error. Is the server running?');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Analyze Sentiment';
+        }
+      }
+
+      function showError(msg) {
+        const el = document.getElementById('error-msg');
+        el.textContent = msg;
+        el.style.display = 'block';
+        document.getElementById('result-container').style.display = 'none';
+      }
+    </script>
+  </body>
+</html>
